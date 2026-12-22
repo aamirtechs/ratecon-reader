@@ -173,29 +173,52 @@ function readInput(path) {
   return fs.readFileSync(path, "utf8");
 }
 
+const CSV_COLUMNS = ["loadNumber", "origin", "destination", "pickupDate", "deliveryDate", "miles", "totalRate"];
+
+function formatCsvRow(data) {
+  return CSV_COLUMNS.map((column) => {
+    const value = column === "origin" || column === "destination" ? data[column]?.raw : data[column];
+    const text = String(value ?? "");
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }).join(",");
+}
+
 function main(argv) {
   const args = argv.slice(2);
-  let path = null;
-  let json = true;
+  const paths = [];
+  let csv = false;
+  let json = false;
   let summary = false;
   let check = false;
   let strict = false;
   for (const arg of args) {
     if (arg === "--json") json = true;
-    else if (arg === "--summary") { summary = true; json = false; }
+    else if (arg === "--summary") summary = true;
+    else if (arg === "--csv") csv = true;
     else if (arg === "--check") check = true;
     else if (arg === "--strict") strict = true;
-    else if (!arg.startsWith("--")) path = arg;
+    else if (!arg.startsWith("--")) paths.push(arg);
     else {
       console.error("error: unknown flag " + arg);
       return 2;
     }
   }
-  const text = readInput(path);
-  const data = parseRateConfirmation(text);
-  if (summary) console.log(formatSummary(data));
-  else console.log(JSON.stringify(data, null, 2));
-  if (check) {
+  if (csv && (json || summary)) {
+    console.error("error: --csv cannot be combined with --json or --summary");
+    return 2;
+  }
+  if (!paths.length) paths.push("-");
+  const inputs = csv ? paths : paths.slice(-1);
+  let status = 0;
+  for (const [index, path] of inputs.entries()) {
+    const data = parseRateConfirmation(readInput(path));
+    if (csv) {
+      if (index === 0) console.log(CSV_COLUMNS.join(","));
+      console.log(formatCsvRow(data));
+    } else if (summary) console.log(formatSummary(data));
+    else console.log(JSON.stringify(data, null, 2));
+
+    if (!check) continue;
     const missing = [];
     if (!data.loadNumber) missing.push("loadNumber");
     if (!data.origin) missing.push("origin");
@@ -207,15 +230,16 @@ function main(argv) {
       if (data.miles == null) missing.push("miles");
     }
     if (missing.length) {
-      console.error("missing required fields: " + missing.join(", "));
-      return 1;
+      const prefix = inputs.length > 1 ? path + ": " : "";
+      console.error(prefix + "missing required fields: " + missing.join(", "));
+      status = 1;
     }
   }
-  return 0;
+  return status;
 }
 
 if (require.main === module) {
-  process.exit(main(process.argv));
+  process.exitCode = main(process.argv);
 }
 
 module.exports = { parseRateConfirmation, parseMoney, parseCityState, formatSummary };

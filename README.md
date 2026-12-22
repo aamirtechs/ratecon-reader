@@ -18,11 +18,17 @@ Load #, Load No, Broker, Broker Name, MC #, MC Number, Origin, Pickup Location, 
 ```sh
 node ratecon_reader.js <file>
 node ratecon_reader.js --summary <file>
+node ratecon_reader.js --csv first.txt second.txt > loads.csv
 node ratecon_reader.js --check <file>
 cat ratecon.txt | node ratecon_reader.js
 ```
 
 With no file argument, the tool reads stdin. `--json` is the default output. `--summary` prints a one page human readable summary. `--check` exits 1 when any standard required field is missing (load number, origin, destination, total rate) and 0 otherwise. Add `--strict` alongside `--check` to also require linehaul, fuel surcharge, and miles. Without `--strict`, those three fields remain optional for completeness checks.
+
+`--csv` prints one header (`loadNumber,origin,destination,pickupDate,deliveryDate,miles,totalRate`)
+and one row per file in argument order. Use `-` to include stdin. Missing fields are empty;
+zeroes are preserved. With `--check`, the CLI still prints all rows, writes diagnostics to
+stderr and exits 1 if any row is incomplete. Use `--csv` instead of `--json` or `--summary`.
 
 ## Real output
 
