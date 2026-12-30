@@ -133,6 +133,18 @@ function parseRateConfirmation(text) {
       }
     }
   }
+  // Route aliases only fill gaps after all the standard location labels have been read.
+  // A separate label such as "Shipper Contact:" is not a route alias.
+  for (const rawLine of lines) {
+    if (result.origin != null && result.destination != null) break;
+    const line = rawLine.trim();
+    if (result.origin == null) {
+      result.origin = parseCityState(valueAfter(line, /^shipper\b(?=\s*[:#.-]|\s+[^:]*$|$)/i));
+    }
+    if (result.destination == null) {
+      result.destination = parseCityState(valueAfter(line, /^(?:receiver|consignee)\b(?=\s*[:#.-]|\s+[^:]*$|$)/i));
+    }
+  }
   // A bare "Rate:" line is the total when no total line was present.
   if (result.totalRate == null) {
     for (const rawLine of lines) {

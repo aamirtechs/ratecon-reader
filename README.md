@@ -11,7 +11,9 @@ Load number, broker name, broker MC number, origin city and state, destination c
 
 ## Label variants handled
 
-Load #, Load No, Broker, Broker Name, MC #, MC Number, Origin, Pickup Location, Destination, Delivery Location, Pick Up, Pickup Date, Delivery, Delivery Date, Total Rate, Total, Rate, Linehaul, Fuel Surcharge, Miles, Weight, Commodity, Freight, and money formats such as `$1,234.50` and `1234.50`.
+Load #, Load No, Broker, Broker Name, MC #, MC Number, Origin, Pickup Location, Shipper, Destination, Delivery Location, Receiver, Consignee, Pick Up, Pickup Date, Delivery, Delivery Date, Total Rate, Total, Rate, Linehaul, Fuel Surcharge, Miles, Weight, Commodity, Freight, and money formats such as `$1,234.50` and `1234.50`.
+
+At the start of a line, Shipper supplies the origin and Receiver or Consignee supplies the destination only when the corresponding standard location field is missing, regardless of label order.
 
 ## Usage
 
