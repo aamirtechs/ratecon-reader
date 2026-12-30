@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 const { parseRateConfirmation, parseMoney, parseCityState } = require("../ratecon_reader.js");
 const CLI = path.join(__dirname, "..", "ratecon_reader.js");
@@ -34,6 +35,78 @@ test("parses origin and destination with comma state", () => {
   const data = parseRateConfirmation("Origin: Dallas, TX\nDestination: Atlanta, GA\n");
   assert.deepEqual(data.origin, { city: "Dallas", state: "TX", raw: "Dallas, TX" });
   assert.deepEqual(data.destination, { city: "Atlanta", state: "GA", raw: "Atlanta, GA" });
+});
+
+function parseBrowserCore(text) {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const core = html.match(/<script id="core">([\s\S]*?)<\/script>/);
+  assert.ok(core);
+  const sandbox = { window: {} };
+  vm.runInNewContext(core[1], sandbox);
+  return JSON.parse(sandbox.window.runTool(text, { format: "json" }));
+}
+
+const sampleOrigin = { city: "Example Point", state: "AA", raw: "Example Point, AA" };
+const sampleDestination = { city: "Sample Ridge", state: "BB", raw: "Sample Ridge BB" };
+const standardOrigin = { city: "Fiction Port", state: "CC", raw: "Fiction Port, CC" };
+const standardDestination = { city: "Demo Bluff", state: "DD", raw: "Demo Bluff, DD" };
+
+for (const [name, parse] of [["CLI parser", parseRateConfirmation], ["browser core", parseBrowserCore]]) {
+  test(name + " fills route from Shipper and Receiver", () => {
+    const otherFields = "Load #: SYNTHETIC-1\nTotal: $123.00\nMiles: 10\nDetention: test note\n";
+    const data = parse(otherFields + "Shipper: Example Point, AA 00000\nReceiver: Sample Ridge BB\n");
+    assert.deepEqual(data, { ...parse(otherFields), origin: sampleOrigin, destination: sampleDestination });
+  });
+
+  test(name + " fills route from Shipper and Consignee", () => {
+    const data = parse("  sHiPpEr - Example Point, AA\r\nCONSIGNEE Sample Ridge BB\r\n");
+    assert.deepEqual(data.origin, sampleOrigin);
+    assert.deepEqual(data.destination, sampleDestination);
+  });
+
+  test(name + " keeps standard route labels before or after aliases", () => {
+    const aliases = "Shipper: Example Point, AA\nReceiver: Sample Ridge BB\n";
+    const explicit = "Origin: Fiction Port, CC\nDestination: Demo Bluff, DD\n";
+    for (const text of [aliases + explicit, explicit + aliases]) {
+      const data = parse(text);
+      assert.deepEqual(data.origin, standardOrigin);
+      assert.deepEqual(data.destination, standardDestination);
+    }
+    const from = parse(aliases + "Pickup Location: Fiction Port, CC\n");
+    assert.deepEqual(from.origin, standardOrigin);
+    assert.deepEqual(from.destination, sampleDestination);
+    const to = parse("Delivery Location: Demo Bluff, DD\n" + aliases);
+    assert.deepEqual(to.origin, sampleOrigin);
+    assert.deepEqual(to.destination, standardDestination);
+  });
+
+  test(name + " fills only nonempty route alias values", () => {
+    const data = parse("Shipper:\nReceiver: \nShipper: Example Point, AA\nConsignee: Sample Ridge BB\nReceiver: Demo Bluff, DD\n");
+    assert.deepEqual(data.origin, sampleOrigin);
+    assert.deepEqual(data.destination, sampleDestination);
+    assert.equal(parse("Shipper: Example Point, AA").destination, null);
+    assert.equal(parse("Receiver: Sample Ridge BB").origin, null);
+  });
+
+  test(name + " ignores embedded and non-label route alias words", () => {
+    const data = parse(
+      "Note: Shipper: Example Point, AA\nShippers: Example Point, AA\nShipper Contact: Not a city\n" +
+      "Note: Receiver: Sample Ridge BB\nReceivers: Sample Ridge BB\nConsignee Name: Not a city\n"
+    );
+    assert.equal(data.origin, null);
+    assert.equal(data.destination, null);
+  });
+}
+
+test("CLI check accepts synthetic Shipper and Receiver route aliases", () => {
+  const result = spawnSync(process.execPath, [CLI, "--check"], {
+    input: "Load #: SYNTHETIC-1\nShipper: Example Point, AA\nReceiver: Sample Ridge BB\nTotal: $123.00\n",
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0);
+  const data = JSON.parse(result.stdout);
+  assert.deepEqual(data.origin, sampleOrigin);
+  assert.deepEqual(data.destination, sampleDestination);
 });
 
 test("parses pickup and delivery location variants without dates", () => {
