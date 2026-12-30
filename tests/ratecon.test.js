@@ -142,6 +142,58 @@ test("CLI summary is human readable", () => {
   assert.match(out, /\$1850\.00/);
 });
 
+const CSV_HEADER = "loadNumber,origin,destination,pickupDate,deliveryDate,miles,totalRate";
+
+test("CLI CSV quotes commas and embedded quotes in stdin fields", () => {
+  const input = [
+    "Load #: DEMO-1",
+    'Origin: Sample "East", TX',
+    "Destination: Demo WA",
+    "Pickup Date: July 1, 2026",
+    "Delivery Date: 2026-07-03",
+    "Miles: 0",
+    "Total Rate: $1,240.50",
+  ].join("\n");
+  const out = execFileSync(process.execPath, [CLI, "--csv", "--check"], { input, encoding: "utf8" });
+  assert.equal(out, CSV_HEADER + '\nDEMO-1,"Sample ""East"", TX",Demo WA,"July 1, 2026",2026-07-03,0,1240.5\n');
+});
+
+test("CLI CSV prints one header for files and stdin and checks every row", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ratecon-csv-"));
+  try {
+    const first = path.join(dir, "first.txt");
+    const last = path.join(dir, "last.txt");
+    const route = "Origin: A TX\nDestination: B CA\nTotal Rate: 0\n";
+    const full = route + "Miles: 0\nLinehaul: 0\nFuel Surcharge: 0\n";
+    fs.writeFileSync(first, "Load #: FIRST\n" + route);
+    fs.writeFileSync(last, "Load #: LAST\n" + full);
+    const result = spawnSync(process.execPath, [CLI, "--csv", "--check", "--strict", first, "-", last], {
+      input: "Load #: STDIN\n" + full,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, first + ": missing required fields: linehaul, fuelSurcharge, miles\n");
+    assert.equal(result.stdout, [
+      CSV_HEADER,
+      "FIRST,A TX,B CA,,,,0",
+      "STDIN,A TX,B CA,,,0,0",
+      "LAST,A TX,B CA,,,0,0",
+      "",
+    ].join("\n"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI CSV rejects conflicting output modes", () => {
+  for (const flag of ["--json", "--summary"]) {
+    const result = spawnSync(process.execPath, [CLI, flag, "--csv"], { encoding: "utf8" });
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /--csv cannot be combined/);
+  }
+});
+
 test("CLI check exits 1 when required fields are missing", () => {
   const result = spawnSync(process.execPath, [CLI, "--check"], { input: "Load #: A1\n", encoding: "utf8" });
   assert.equal(result.status, 1);
